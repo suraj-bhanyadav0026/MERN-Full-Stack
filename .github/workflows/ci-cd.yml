@@ -1,0 +1,75 @@
+name: CI-CD
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Run backend eslint
+        working-directory: backend
+        run: npx eslint src/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run worker flake8
+        run: |
+          pip install flake8
+          flake8 worker/
+
+  build-and-push:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          tags: yourdockerhub/ai-task-frontend:${{ github.sha }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: yourdockerhub/ai-task-backend:${{ github.sha }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: worker
+          push: true
+          tags: yourdockerhub/ai-task-worker:${{ github.sha }}
+
+  update-infra:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout infra repo
+        uses: actions/checkout@v4
+        with:
+          repository: your-org/infra-repo
+          ssh-key: ${{ secrets.INFRA_REPO_DEPLOY_KEY }}
+          path: infra-repo
+      - name: Update image tags
+        run: |
+          sed -i "s|image: yourdockerhub/ai-task-frontend:.*|image: yourdockerhub/ai-task-frontend:${{ github.sha }}|" infra-repo/k8s/base/frontend-deployment.yaml
+          sed -i "s|image: yourdockerhub/ai-task-backend:.*|image: yourdockerhub/ai-task-backend:${{ github.sha }}|" infra-repo/k8s/base/backend-deployment.yaml
+          sed -i "s|image: yourdockerhub/ai-task-worker:.*|image: yourdockerhub/ai-task-worker:${{ github.sha }}|" infra-repo/k8s/base/worker-deployment.yaml
+      - name: Commit and push
+        working-directory: infra-repo
+        run: |
+          git add .
+          git commit -m "chore: update image tags to ${{ github.sha }}" || exit 0
+          git push

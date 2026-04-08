@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-task-config
+  namespace: ai-tasks
+data:
+  MONGODB_URI: mongodb://root:password@mongo:27017/ai_tasks?authSource=admin
+  REDIS_URL: redis://redis:6379
+  NODE_ENV: production
+  FRONTEND_URL: https://tasks.yourdomain.com
+  LOG_LEVEL: info
